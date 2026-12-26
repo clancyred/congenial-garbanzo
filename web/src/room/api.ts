@@ -119,6 +119,13 @@ export function unclaimSlot(
   })
 }
 
+export function resizeRoom(code: string, playerCount: number): Promise<FishbowlRoom> {
+  return apiFetch(`/rooms/${encodeURIComponent(code)}/resize`, {
+    method: 'POST',
+    body: JSON.stringify({ playerCount, host: true }),
+  })
+}
+
 export function submitWords(
   code: string,
   body: {

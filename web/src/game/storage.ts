@@ -88,11 +88,30 @@ function lsDel(): void {
 }
 
 export function isInProgressGame(state: GameState): boolean {
+  if (state.screen === 'entryLobby' && state.remoteRoomCode) return true
   // Any non-empty setup beyond the blank host screen counts.
   if (state.currentRound !== null) return state.screen !== 'final'
   if (state.players.length > 0) return true
   if (state.items.length > 0) return true
   return false
+}
+
+const LAST_HOST_ROOM_KEY = 'fishbowl_last_host_room'
+
+export function saveLastHostRoomCode(code: string): void {
+  try {
+    localStorage.setItem(LAST_HOST_ROOM_KEY, code.toUpperCase())
+  } catch {
+    // ignore
+  }
+}
+
+export function getLastHostRoomCode(): string | null {
+  try {
+    return localStorage.getItem(LAST_HOST_ROOM_KEY)
+  } catch {
+    return null
+  }
 }
 
 export async function loadSavedGame(): Promise<SavedPayload | null> {

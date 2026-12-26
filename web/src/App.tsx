@@ -8,7 +8,8 @@ import { useScreenWakeLock } from './game/wakeLock'
 import { roundName } from './game/util'
 import { EntryLobbyScreen } from './EntryLobbyScreen'
 import { WordEntryForm } from './components/WordEntryForm'
-import { createRoom } from './room/api'
+import { createRoom, pollRoom } from './room/api'
+import { getLastHostRoomCode } from './game/storage'
 
 const OBJECT_PICTURE_PLAYERS = new Set<string>(['Ryan', 'Audrey'])
 
@@ -77,6 +78,8 @@ function App() {
   const [hostMenuOpen, setHostMenuOpen] = useState(false)
   const [privacyBlur, setPrivacyBlur] = useState(false)
   const [remoteStartBusy, setRemoteStartBusy] = useState(false)
+  const [rejoinCode, setRejoinCode] = useState(() => getLastHostRoomCode() ?? 'ESZ6')
+  const [rejoinBusy, setRejoinBusy] = useState(false)
   const buzzerPlayedRef = useRef(false)
 
   const dispatch = (action: Parameters<typeof gameReducer>[1]) => {
@@ -164,7 +167,13 @@ function App() {
         <div className="card">
           <div className="h1">Resume game?</div>
           <div className="muted" style={{ marginTop: 8 }}>
-            An in-progress game was found on this iPad.
+            {resumeCandidate.screen === 'entryLobby' && resumeCandidate.remoteRoomCode ? (
+              <>
+                Phone-entry room <b>{resumeCandidate.remoteRoomCode}</b> — pick up the lobby on this iPad.
+              </>
+            ) : (
+              'An in-progress game was found on this iPad.'
+            )}
           </div>
           <div className="row" style={{ marginTop: 16 }}>
             <button
@@ -463,6 +472,50 @@ function App() {
             <button className="btn" onClick={() => dispatch({ type: 'HOST_START_WORD_ENTRY' })}>
               Pass the iPad (one device)
             </button>
+          </div>
+
+          <div className="section" style={{ marginTop: 18 }}>
+            <div className="h2">Rejoin phone-entry room</div>
+            <div className="hint" style={{ marginTop: 6 }}>
+              If this iPad refreshed during QR entry, enter the room code (e.g. ESZ6).
+            </div>
+            <div className="row" style={{ marginTop: 10, gap: 10, flexWrap: 'wrap' }}>
+              <input
+                value={rejoinCode}
+                onChange={(e) => setRejoinCode(e.target.value.toUpperCase())}
+                placeholder="Room code"
+                style={{ maxWidth: 140, textTransform: 'uppercase' }}
+                autoCapitalize="characters"
+              />
+              <button
+                className="btn primary"
+                disabled={rejoinBusy || rejoinCode.trim().length < 4}
+                onClick={() => {
+                  void (async () => {
+                    const code = rejoinCode.trim().toUpperCase()
+                    setRejoinBusy(true)
+                    try {
+                      const room = await pollRoom(code, { host: true })
+                      dispatch({ type: 'HOST_SET_TEAM_NAME', teamId: 'A', name: room.teamAName })
+                      dispatch({ type: 'HOST_SET_TEAM_NAME', teamId: 'B', name: room.teamBName })
+                      dispatch({ type: 'HOST_SET_PLAYER_COUNT', playerCount: room.playerCount })
+                      dispatch({ type: 'HOST_BEGIN_ENTRY_LOBBY', roomCode: room.code })
+                    } catch (e) {
+                      setState((prev) => ({
+                        ...prev,
+                        lastError:
+                          (e instanceof Error ? e.message : 'Could not rejoin room') +
+                          ' — check the code and Wi‑Fi.',
+                      }))
+                    } finally {
+                      setRejoinBusy(false)
+                    }
+                  })()
+                }}
+              >
+                {rejoinBusy ? 'Joining…' : 'Open lobby'}
+              </button>
+            </div>
           </div>
         </div>
       </div>
