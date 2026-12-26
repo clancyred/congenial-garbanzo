@@ -8,6 +8,7 @@ import {
   getClientId,
   pollRoom,
   submitWords,
+  unclaimSlot,
   type FishbowlRoom,
 } from './room/api'
 import { QrCode } from './room/qr'
@@ -197,9 +198,25 @@ export function EntryLobbyScreen({
                   </div>
                 </div>
                 {!slot.submitted ? (
-                  <button className="btn" type="button" onClick={() => setIpadSlotId(slot.id)}>
-                    Enter on iPad
-                  </button>
+                  <div className="row" style={{ gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                    {slot.claimed ? (
+                      <button
+                        className="btn subtle"
+                        type="button"
+                        onClick={() => {
+                          void (async () => {
+                            await unclaimSlot(code, { slotId: slot.id, host: true })
+                            await refreshRoom()
+                          })()
+                        }}
+                      >
+                        Release
+                      </button>
+                    ) : null}
+                    <button className="btn" type="button" onClick={() => setIpadSlotId(slot.id)}>
+                      Enter on iPad
+                    </button>
+                  </div>
                 ) : (
                   <span className="badge ok">Done</span>
                 )}

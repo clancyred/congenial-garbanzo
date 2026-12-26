@@ -5,6 +5,7 @@ export type RoomSlot = {
   entryIndex: number
   defaultTeam: 'A' | 'B'
   claimed: boolean
+  claimedByYou?: boolean
   submitted: boolean
   submittedVia: 'phone' | 'ipad' | null
   playerName: string | null
@@ -49,12 +50,30 @@ export async function apiFetch<T = FishbowlRoom>(
 
 export function getClientId(storageKey: string): string {
   const key = `fishbowl_${storageKey}`
-  let id = sessionStorage.getItem(key)
+  let id = localStorage.getItem(key) || sessionStorage.getItem(key)
   if (!id) {
     id = `c_${Math.random().toString(36).slice(2, 10)}`
-    sessionStorage.setItem(key, id)
   }
+  localStorage.setItem(key, id)
+  sessionStorage.setItem(key, id)
   return id
+}
+
+export function getSavedSlotId(roomCode: string): string | null {
+  return (
+    localStorage.getItem(`fishbowl_slot_${roomCode}`) ||
+    sessionStorage.getItem(`fishbowl_slot_${roomCode}`)
+  )
+}
+
+export function saveSlotId(roomCode: string, slotId: string) {
+  localStorage.setItem(`fishbowl_slot_${roomCode}`, slotId)
+  sessionStorage.setItem(`fishbowl_slot_${roomCode}`, slotId)
+}
+
+export function clearSavedSlotId(roomCode: string) {
+  localStorage.removeItem(`fishbowl_slot_${roomCode}`)
+  sessionStorage.removeItem(`fishbowl_slot_${roomCode}`)
 }
 
 export function createRoom(payload: {
@@ -70,11 +89,12 @@ export function createRoom(payload: {
 
 export function pollRoom(
   code: string,
-  opts: { host?: boolean; slotId?: string; since?: number },
+  opts: { host?: boolean; slotId?: string; clientId?: string; since?: number },
 ): Promise<FishbowlRoom> {
   const params = new URLSearchParams()
   if (opts.host) params.set('host', '1')
   if (opts.slotId) params.set('slotId', opts.slotId)
+  if (opts.clientId) params.set('clientId', opts.clientId)
   if (opts.since != null) params.set('since', String(opts.since))
   const qs = params.toString()
   return apiFetch(`/rooms/${encodeURIComponent(code)}${qs ? `?${qs}` : ''}`)
@@ -84,6 +104,16 @@ export function claimSlot(code: string, slotId: string, clientId: string): Promi
   return apiFetch(`/rooms/${encodeURIComponent(code)}/claim`, {
     method: 'POST',
     body: JSON.stringify({ slotId, clientId }),
+  })
+}
+
+export function unclaimSlot(
+  code: string,
+  body: { slotId: string; clientId?: string; host?: boolean },
+): Promise<FishbowlRoom> {
+  return apiFetch(`/rooms/${encodeURIComponent(code)}/unclaim`, {
+    method: 'POST',
+    body: JSON.stringify(body),
   })
 }
 

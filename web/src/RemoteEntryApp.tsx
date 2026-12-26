@@ -4,9 +4,13 @@ import { WordEntryForm } from './components/WordEntryForm'
 import { normalizeFishbowlText } from './game/normalize'
 import {
   claimSlot,
+  clearSavedSlotId,
   getClientId,
+  getSavedSlotId,
   pollRoom,
+  saveSlotId,
   submitWords,
+  unclaimSlot,
   type FishbowlRoom,
   type RoomSlot,
 } from './room/api'
@@ -22,17 +26,25 @@ export default function RemoteEntryApp() {
   const clientId = useMemo(() => getClientId(`join_${code ?? 'x'}`), [code])
   const [room, setRoom] = useState<FishbowlRoom | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [slotId, setSlotId] = useState<string | null>(() => {
-    if (!code) return null
-    return sessionStorage.getItem(`fishbowl_slot_${code}`)
-  })
+  const [slotId, setSlotId] = useState<string | null>(() => (code ? getSavedSlotId(code) : null))
   const [submitError, setSubmitError] = useState<string | null>(null)
+
+  const syncSlotFromRoom = (data: FishbowlRoom) => {
+    if (!code) return
+    if (data.mySlotId) {
+      setSlotId(data.mySlotId)
+      saveSlotId(code, data.mySlotId)
+    }
+  }
 
   const refresh = async (since?: number) => {
     if (!code) return
     try {
-      const data = await pollRoom(code, { slotId: slotId ?? undefined, since })
-      if (!data.unchanged) setRoom(data)
+      const data = await pollRoom(code, { clientId, slotId: slotId ?? undefined, since })
+      if (!data.unchanged) {
+        setRoom(data)
+        syncSlotFromRoom(data)
+      }
       setError(null)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load room')
@@ -45,23 +57,45 @@ export default function RemoteEntryApp() {
     const id = window.setInterval(() => void refresh(room?.version), 2000)
     return () => window.clearInterval(id)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [code, slotId, room?.version])
+  }, [code, clientId, slotId, room?.version])
 
   const pickSlot = async (slot: RoomSlot) => {
     if (!code) return
     if (slot.submitted) return
+    if (slot.claimed && !slot.claimedByYou) return
+    if (slot.claimedByYou) {
+      setSlotId(slot.id)
+      saveSlotId(code, slot.id)
+      return
+    }
     try {
       const data = await claimSlot(code, slot.id, clientId)
       setSlotId(slot.id)
-      sessionStorage.setItem(`fishbowl_slot_${code}`, slot.id)
+      saveSlotId(code, slot.id)
       setRoom(data)
+      syncSlotFromRoom(data)
       setError(null)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not claim slot')
     }
   }
 
-  const mySlot = slotId ? room?.slots.find((s) => s.id === slotId) : null
+  const leaveSlot = async () => {
+    if (!code || !slotId) return
+    try {
+      const data = await unclaimSlot(code, { slotId, clientId })
+      clearSavedSlotId(code)
+      setSlotId(null)
+      setRoom(data)
+      setError(null)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not release slot')
+    }
+  }
+
+  const mySlot = slotId ? room?.slots.find((s) => s.id === slotId) : room?.mySlotId
+    ? room.slots.find((s) => s.id === room.mySlotId)
+    : null
 
   const existingNormalizedToText = useMemo(() => {
     const m = new Map<string, string>()
@@ -122,6 +156,7 @@ export default function RemoteEntryApp() {
   }
 
   if (!mySlot) {
+    const continueSlot = room.mySlotId ? room.slots.find((s) => s.id === room.mySlotId) : null
     return (
       <PhoneShell>
         <div className="card">
@@ -134,10 +169,21 @@ export default function RemoteEntryApp() {
               {error}
             </div>
           ) : null}
+          {continueSlot ? (
+            <button
+              className="btn primary"
+              type="button"
+              style={{ marginTop: 12, width: '100%' }}
+              onClick={() => void pickSlot(continueSlot)}
+            >
+              Continue as Player {continueSlot.entryIndex + 1}
+            </button>
+          ) : null}
           <div className="entrySlotList" style={{ marginTop: 14 }}>
             {room.slots.map((slot) => {
-              const taken = slot.claimed && !slot.submitted
-              const disabled = slot.submitted
+              const isMine = slot.claimedByYou || slot.id === room.mySlotId
+              const takenByOther = slot.claimed && !slot.submitted && !isMine
+              const disabled = slot.submitted || takenByOther
               return (
                 <button
                   key={slot.id}
@@ -151,7 +197,13 @@ export default function RemoteEntryApp() {
                     Default team: {slot.defaultTeam === 'A' ? room.teamAName : room.teamBName}
                   </div>
                   <div className="hint" style={{ marginTop: 6 }}>
-                    {slot.submitted ? 'Already done' : taken ? 'Someone is entering…' : 'Tap to claim'}
+                    {slot.submitted
+                      ? 'Already done'
+                      : isMine
+                        ? 'Tap to continue your entry'
+                        : takenByOther
+                          ? 'Someone is entering…'
+                          : 'Tap to claim'}
                   </div>
                 </button>
               )
@@ -164,33 +216,39 @@ export default function RemoteEntryApp() {
 
   return (
     <PhoneShell>
-      <WordEntryForm
-        title={`Player ${mySlot.entryIndex + 1} — your 3 words`}
-        hint="Only you see this screen. Duplicates are blocked across everyone in the room."
-        teamAName={room.teamAName}
-        teamBName={room.teamBName}
-        defaultTeam={mySlot.defaultTeam}
-        existingNormalizedToText={existingNormalizedToText}
-        serverError={submitError}
-        onClearServerError={() => setSubmitError(null)}
-        submitLabel="Lock in"
-        onSubmit={async (data) => {
-          setSubmitError(null)
-          try {
-            const updated = await submitWords(code, {
-              slotId: mySlot.id,
-              clientId,
-              playerName: data.playerName,
-              teamId: data.teamId,
-              items: data.items,
-              via: 'phone',
-            })
-            setRoom(updated)
-          } catch (e) {
-            setSubmitError(e instanceof Error ? e.message : 'Submit failed')
-          }
-        }}
-      />
+      <div className="phoneEntryWrap">
+        <button className="btn subtle" type="button" onClick={() => void leaveSlot()} style={{ marginBottom: 8 }}>
+          ← Change player slot
+        </button>
+        <WordEntryForm
+          stickySubmit
+          title={`Player ${mySlot.entryIndex + 1} — your 3 words`}
+          hint="Only you see this screen. Duplicates are blocked across everyone in the room."
+          teamAName={room.teamAName}
+          teamBName={room.teamBName}
+          defaultTeam={mySlot.defaultTeam}
+          existingNormalizedToText={existingNormalizedToText}
+          serverError={submitError}
+          onClearServerError={() => setSubmitError(null)}
+          submitLabel="Lock in"
+          onSubmit={async (data) => {
+            setSubmitError(null)
+            try {
+              const updated = await submitWords(code, {
+                slotId: mySlot.id,
+                clientId,
+                playerName: data.playerName,
+                teamId: data.teamId,
+                items: data.items,
+                via: 'phone',
+              })
+              setRoom(updated)
+            } catch (e) {
+              setSubmitError(e instanceof Error ? e.message : 'Submit failed')
+            }
+          }}
+        />
+      </div>
     </PhoneShell>
   )
 }
@@ -202,7 +260,7 @@ function PhoneShell({ children }: { children: ReactNode }) {
         <div className="brand">Fishbowl</div>
         <div className="muted">Phone entry</div>
       </header>
-      <main className="screenBody">{children}</main>
+      <main className="screenBody phoneScreenBody">{children}</main>
     </div>
   )
 }

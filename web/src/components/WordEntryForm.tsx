@@ -25,6 +25,7 @@ export function WordEntryForm({
   onClearServerError,
   onSubmit,
   submitLabel = 'Done',
+  stickySubmit = false,
 }: {
   title: string
   hint?: string
@@ -36,6 +37,7 @@ export function WordEntryForm({
   onClearServerError?: () => void
   onSubmit: (data: { playerName: string; teamId: TeamId; items: [string, string, string] }) => void
   submitLabel?: string
+  stickySubmit?: boolean
 }) {
   const [playerName, setPlayerName] = useState('')
   const [teamId, setTeamId] = useState<TeamId>(defaultTeam)
@@ -193,9 +195,14 @@ export function WordEntryForm({
         </div>
       </div>
 
-      <div className="row" style={{ marginTop: 16 }}>
+      {!entryValidation.canSubmit ? (
+        <p className="hint" style={{ marginTop: 14 }}>
+          Add your name and three words to enable <b>{submitLabel}</b>.
+        </p>
+      ) : null}
+      <div className={stickySubmit ? 'entrySubmitBar sticky' : 'row'} style={{ marginTop: 16 }}>
         <button
-          className="btn primary"
+          className="btn primary huge"
           disabled={!entryValidation.canSubmit}
           onClick={() => {
             setTriedSubmit(true)
