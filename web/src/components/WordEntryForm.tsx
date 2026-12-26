@@ -91,7 +91,26 @@ export function WordEntryForm({
 
   const displayError = serverError || null
 
+  const submitButton = (
+    <button
+      className="btn primary huge"
+      disabled={!entryValidation.canSubmit}
+      onClick={() => {
+        setTriedSubmit(true)
+        if (!entryValidation.canSubmit) return
+        onSubmit({
+          playerName: playerName.trim(),
+          teamId,
+          items: [w1, w2, w3],
+        })
+      }}
+    >
+      {submitLabel}
+    </button>
+  )
+
   return (
+    <div className={stickySubmit ? 'wordEntryPhoneLayout' : undefined}>
     <div className="card">
       <div className="h1">{title}</div>
       {hint ? (
@@ -195,28 +214,25 @@ export function WordEntryForm({
         </div>
       </div>
 
-      {!entryValidation.canSubmit ? (
+      {!stickySubmit && !entryValidation.canSubmit ? (
         <p className="hint" style={{ marginTop: 14 }}>
           Add your name and three words to enable <b>{submitLabel}</b>.
         </p>
       ) : null}
-      <div className={stickySubmit ? 'entrySubmitBar sticky' : 'row'} style={{ marginTop: 16 }}>
-        <button
-          className="btn primary huge"
-          disabled={!entryValidation.canSubmit}
-          onClick={() => {
-            setTriedSubmit(true)
-            if (!entryValidation.canSubmit) return
-            onSubmit({
-              playerName: playerName.trim(),
-              teamId,
-              items: [w1, w2, w3],
-            })
-          }}
-        >
-          {submitLabel}
-        </button>
+      {!stickySubmit ? (
+        <div className="row" style={{ marginTop: 16 }}>
+          {submitButton}
+        </div>
+      ) : null}
+    </div>
+    {stickySubmit ? (
+      <div className="entrySubmitBar sticky" role="region" aria-label="Submit words">
+        {!entryValidation.canSubmit ? (
+          <p className="hint stickyHint">Add your name and three words to enable {submitLabel}.</p>
+        ) : null}
+        {submitButton}
       </div>
+    ) : null}
     </div>
   )
 }
