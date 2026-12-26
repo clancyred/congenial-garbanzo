@@ -71,7 +71,27 @@ function defaultTimerForRound(state: GameState, round: RoundNumber): number {
   return state.timerSettings.round3Seconds
 }
 
-function App() {
+async function openHostLobby(
+  code: string,
+  dispatch: (action: Parameters<typeof gameReducer>[1]) => void,
+  onError: (message: string) => void,
+): Promise<boolean> {
+  try {
+    const room = await pollRoom(code.trim().toUpperCase(), { host: true })
+    dispatch({ type: 'HOST_SET_TEAM_NAME', teamId: 'A', name: room.teamAName })
+    dispatch({ type: 'HOST_SET_TEAM_NAME', teamId: 'B', name: room.teamBName })
+    dispatch({ type: 'HOST_SET_PLAYER_COUNT', playerCount: room.playerCount })
+    dispatch({ type: 'HOST_BEGIN_ENTRY_LOBBY', roomCode: room.code })
+    return true
+  } catch (e) {
+    onError(
+      (e instanceof Error ? e.message : 'Could not rejoin room') + ' — check the code and Wi‑Fi.',
+    )
+    return false
+  }
+}
+
+function App({ hostLobbyCode }: { hostLobbyCode?: string }) {
   const [state, setState] = useState<GameState>(() => createNewGameState())
   const [resumeCandidate, setResumeCandidate] = useState<GameState | null>(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -80,7 +100,9 @@ function App() {
   const [remoteStartBusy, setRemoteStartBusy] = useState(false)
   const [rejoinCode, setRejoinCode] = useState(() => getLastHostRoomCode() ?? 'ESZ6')
   const [rejoinBusy, setRejoinBusy] = useState(false)
+  const hostLobbyOpenedRef = useRef(false)
   const buzzerPlayedRef = useRef(false)
+  const savedHostRoom = useMemo(() => getLastHostRoomCode(), [])
 
   const dispatch = (action: Parameters<typeof gameReducer>[1]) => {
     setState((prev) => gameReducer(prev, action))
@@ -99,6 +121,24 @@ function App() {
       cancelled = true
     }
   }, [])
+
+  useEffect(() => {
+    if (isLoading || resumeCandidate || hostLobbyOpenedRef.current) return
+    const code = hostLobbyCode?.trim()
+    if (!code || code.length < 4) return
+    hostLobbyOpenedRef.current = true
+    const params = new URLSearchParams(window.location.search)
+    params.delete('lobby')
+    params.delete('host')
+    const qs = params.toString()
+    const path = window.location.pathname
+    window.history.replaceState(null, '', qs ? `${path}?${qs}` : path)
+    setRejoinBusy(true)
+    void openHostLobby(code, dispatch, (msg) =>
+      setState((prev) => ({ ...prev, lastError: msg })),
+    ).finally(() => setRejoinBusy(false))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLoading, resumeCandidate, hostLobbyCode])
 
   // Persist on every transition while a game is in progress.
   useEffect(() => {
@@ -161,6 +201,15 @@ function App() {
     )
   }
 
+  const rejoinSavedRoom = (codeOverride?: string) => {
+    const code = (codeOverride ?? rejoinCode).trim().toUpperCase()
+    if (code.length < 4) return
+    setRejoinBusy(true)
+    void openHostLobby(code, dispatch, (msg) =>
+      setState((prev) => ({ ...prev, lastError: msg })),
+    ).finally(() => setRejoinBusy(false))
+  }
+
   if (resumeCandidate) {
     return (
       <div className="screen">
@@ -196,6 +245,19 @@ function App() {
               New game
             </button>
           </div>
+          {savedHostRoom && resumeCandidate.remoteRoomCode !== savedHostRoom ? (
+            <button
+              className="btn primary"
+              style={{ marginTop: 12, width: '100%' }}
+              disabled={rejoinBusy}
+              onClick={() => {
+                setResumeCandidate(null)
+                rejoinSavedRoom(savedHostRoom)
+              }}
+            >
+              {rejoinBusy ? 'Opening…' : `Rejoin room ${savedHostRoom}`}
+            </button>
+          ) : null}
         </div>
       </div>
     )
@@ -335,6 +397,29 @@ function App() {
     Body = (
       <div className="screenBody">
         {ErrorBanner}
+        <div className="card cardRejoin">
+          <div className="h1">Rejoin game</div>
+          <p className="muted" style={{ marginTop: 8 }}>
+            Open tonight&apos;s phone-entry lobby on this iPad (not the phone word-entry screen).
+          </p>
+          <div className="row" style={{ marginTop: 12, gap: 10, flexWrap: 'wrap' }}>
+            <input
+              value={rejoinCode}
+              onChange={(e) => setRejoinCode(e.target.value.toUpperCase())}
+              placeholder="Room code"
+              style={{ maxWidth: 140, textTransform: 'uppercase' }}
+              autoCapitalize="characters"
+            />
+            <button
+              type="button"
+              className="btn primary huge"
+              disabled={rejoinBusy || rejoinCode.trim().length < 4}
+              onClick={() => rejoinSavedRoom()}
+            >
+              {rejoinBusy ? 'Opening…' : 'Rejoin'}
+            </button>
+          </div>
+        </div>
         <div className="card">
           <div className="h1">Host setup</div>
           <div className="grid2" style={{ marginTop: 12 }}>
@@ -490,28 +575,7 @@ function App() {
               <button
                 className="btn primary"
                 disabled={rejoinBusy || rejoinCode.trim().length < 4}
-                onClick={() => {
-                  void (async () => {
-                    const code = rejoinCode.trim().toUpperCase()
-                    setRejoinBusy(true)
-                    try {
-                      const room = await pollRoom(code, { host: true })
-                      dispatch({ type: 'HOST_SET_TEAM_NAME', teamId: 'A', name: room.teamAName })
-                      dispatch({ type: 'HOST_SET_TEAM_NAME', teamId: 'B', name: room.teamBName })
-                      dispatch({ type: 'HOST_SET_PLAYER_COUNT', playerCount: room.playerCount })
-                      dispatch({ type: 'HOST_BEGIN_ENTRY_LOBBY', roomCode: room.code })
-                    } catch (e) {
-                      setState((prev) => ({
-                        ...prev,
-                        lastError:
-                          (e instanceof Error ? e.message : 'Could not rejoin room') +
-                          ' — check the code and Wi‑Fi.',
-                      }))
-                    } finally {
-                      setRejoinBusy(false)
-                    }
-                  })()
-                }}
+                onClick={() => rejoinSavedRoom()}
               >
                 {rejoinBusy ? 'Joining…' : 'Open lobby'}
               </button>

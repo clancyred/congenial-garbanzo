@@ -21,8 +21,12 @@ function roomCodeFromUrl(): string | null {
   return raw && raw.length >= 4 ? raw.slice(0, 8) : null
 }
 
-export default function RemoteEntryApp() {
-  const code = useMemo(() => roomCodeFromUrl(), [])
+export default function RemoteEntryApp({ roomCode: roomCodeProp }: { roomCode?: string }) {
+  const code = useMemo(() => {
+    const fromProp = roomCodeProp?.trim().toUpperCase()
+    if (fromProp && fromProp.length >= 4) return fromProp.slice(0, 8)
+    return roomCodeFromUrl()
+  }, [roomCodeProp])
   const clientId = useMemo(() => getClientId(`join_${code ?? 'x'}`), [code])
   const [room, setRoom] = useState<FishbowlRoom | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -111,7 +115,7 @@ export default function RemoteEntryApp() {
 
   if (!code) {
     return (
-      <PhoneShell>
+      <PhoneShell roomCode={code}>
         <div className="card">
           <div className="h1">Join Fishbowl</div>
           <p className="muted">Open the link or scan the QR code from the host iPad.</p>
@@ -122,7 +126,7 @@ export default function RemoteEntryApp() {
 
   if (error && !room) {
     return (
-      <PhoneShell>
+      <PhoneShell roomCode={code}>
         <div className="error" role="alert">
           {error}
         </div>
@@ -132,7 +136,7 @@ export default function RemoteEntryApp() {
 
   if (!room) {
     return (
-      <PhoneShell>
+      <PhoneShell roomCode={code}>
         <div className="muted">Loading room {code}…</div>
       </PhoneShell>
     )
@@ -140,7 +144,7 @@ export default function RemoteEntryApp() {
 
   if (room.phase === 'closed' || mySlot?.submitted) {
     return (
-      <PhoneShell>
+      <PhoneShell roomCode={code}>
         <div className="card center" style={{ textAlign: 'center' }}>
           <div className="h1">You&apos;re in!</div>
           <p className="muted" style={{ marginTop: 8 }}>
@@ -158,7 +162,7 @@ export default function RemoteEntryApp() {
   if (!mySlot) {
     const continueSlot = room.mySlotId ? room.slots.find((s) => s.id === room.mySlotId) : null
     return (
-      <PhoneShell>
+      <PhoneShell roomCode={code}>
         <div className="card">
           <div className="h1">Pick your spot</div>
           <p className="muted" style={{ marginTop: 6 }}>
@@ -215,7 +219,7 @@ export default function RemoteEntryApp() {
   }
 
   return (
-    <PhoneShell>
+    <PhoneShell roomCode={code}>
       <div className="phoneEntryWrap">
         <button className="btn subtle" type="button" onClick={() => void leaveSlot()} style={{ marginBottom: 8 }}>
           ← Change player slot
@@ -253,14 +257,36 @@ export default function RemoteEntryApp() {
   )
 }
 
-function PhoneShell({ children }: { children: ReactNode }) {
+function hostLobbyHref(code: string): string {
+  const path = window.location.pathname
+  return `${path}?lobby=${encodeURIComponent(code)}`
+}
+
+function HostIpadBanner({ code }: { code: string }) {
+  return (
+    <div className="card cardRejoin" style={{ marginBottom: 12 }}>
+      <div className="h2">Running the game on this iPad?</div>
+      <p className="hint" style={{ marginTop: 6 }}>
+        You opened the <b>phone</b> link. Switch to the host lobby to start play.
+      </p>
+      <a className="btn primary" style={{ marginTop: 10, display: 'inline-block', textAlign: 'center' }} href={hostLobbyHref(code)}>
+        Open host lobby ({code})
+      </a>
+    </div>
+  )
+}
+
+function PhoneShell({ children, roomCode }: { children: ReactNode; roomCode?: string | null }) {
   return (
     <div className="appShell">
       <header className="topBar">
         <div className="brand">Fishbowl</div>
         <div className="muted">Phone entry</div>
       </header>
-      <main className="screenBody phoneScreenBody">{children}</main>
+      <main className="screenBody phoneScreenBody">
+        {roomCode ? <HostIpadBanner code={roomCode} /> : null}
+        {children}
+      </main>
     </div>
   )
 }
