@@ -12,5 +12,7 @@ Fishbowl is similar to Moniker: players submit words/phrases into a shared “fi
 ## Spec
 See `FISHBOWL_SPEC.md`.
 
-## Hosting (free)
-Recommended deployment: GitHub Pages with automated deploys (see `FISHBOWL_SPEC.md` §14).
+## Hosting
+
+- **Family (primary):** https://auburnvelvet.com/fishbowl/ — static build under nginx on the home server. Redeploy from this machine: `homeserver/scripts/deploy_fishbowl.sh` (in the `clancyred/homeserver` repo).
+- **GitHub Pages:** automated deploys to the `gh-pages` branch on push to `main` (see `FISHBOWL_SPEC.md` §14).
