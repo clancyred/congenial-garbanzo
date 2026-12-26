@@ -6,6 +6,14 @@ import { VitePWA } from 'vite-plugin-pwa'
 export default defineConfig({
   // Use relative base so the build works under GitHub Pages sub-paths.
   base: './',
+  server: {
+    proxy: {
+      '/fishbowl/api': {
+        target: 'http://127.0.0.1:8904',
+        rewrite: (path) => path.replace(/^\/fishbowl/, ''),
+      },
+    },
+  },
   plugins: [
     react(),
     VitePWA({

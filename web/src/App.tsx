@@ -1,24 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import './App.css'
 import { playBuzzer, stopBuzzer, unlockAudio } from './game/audio'
-import { normalizeFishbowlText } from './game/normalize'
 import { createNewGameState, gameReducer } from './game/reducer'
 import type { GameState, RoundNumber, TeamId } from './game/types'
 import { clearSavedGame, isInProgressGame, loadSavedGame, saveGame } from './game/storage'
 import { useScreenWakeLock } from './game/wakeLock'
 import { roundName } from './game/util'
-
-const QUICK_PLAYER_NAMES = [
-  'Dad',
-  'Mom',
-  'Scarlett',
-  'Drake',
-  'Bridget',
-  'Luke',
-  'Jack',
-  'Audrey',
-  'Ryan',
-] as const
+import { EntryLobbyScreen } from './EntryLobbyScreen'
+import { WordEntryForm } from './components/WordEntryForm'
+import { createRoom } from './room/api'
 
 const OBJECT_PICTURE_PLAYERS = new Set<string>(['Ryan', 'Audrey'])
 
@@ -86,6 +76,7 @@ function App() {
   const [isLoading, setIsLoading] = useState(true)
   const [hostMenuOpen, setHostMenuOpen] = useState(false)
   const [privacyBlur, setPrivacyBlur] = useState(false)
+  const [remoteStartBusy, setRemoteStartBusy] = useState(false)
   const buzzerPlayedRef = useRef(false)
 
   const dispatch = (action: Parameters<typeof gameReducer>[1]) => {
@@ -440,14 +431,44 @@ function App() {
             </div>
           </div>
 
-          <div className="row" style={{ marginTop: 16 }}>
-            <button className="btn primary" onClick={() => dispatch({ type: 'HOST_START_WORD_ENTRY' })}>
-              Start word entry
+          <div className="grid1" style={{ marginTop: 16, gap: 10 }}>
+            <button
+              className="btn primary"
+              disabled={remoteStartBusy}
+              onClick={() => {
+                void (async () => {
+                  setRemoteStartBusy(true)
+                  try {
+                    const room = await createRoom({
+                      playerCount: state.playerCount,
+                      teamAName: state.teams.A.name,
+                      teamBName: state.teams.B.name,
+                    })
+                    dispatch({ type: 'HOST_BEGIN_ENTRY_LOBBY', roomCode: room.code })
+                  } catch (e) {
+                    setState((prev) => ({
+                      ...prev,
+                      lastError:
+                        (e instanceof Error ? e.message : 'Could not start phone entry') +
+                        ' — try pass-the-iPad mode, or open from auburnvelvet.com.',
+                    }))
+                  } finally {
+                    setRemoteStartBusy(false)
+                  }
+                })()
+              }}
+            >
+              {remoteStartBusy ? 'Starting…' : 'Everyone enters on their phones (QR)'}
+            </button>
+            <button className="btn" onClick={() => dispatch({ type: 'HOST_START_WORD_ENTRY' })}>
+              Pass the iPad (one device)
             </button>
           </div>
         </div>
       </div>
     )
+  } else if (state.screen === 'entryLobby') {
+    Body = <EntryLobbyScreen state={state} dispatch={dispatch} />
   } else if (state.screen === 'wordEntry') {
     const defaultTeam: TeamId = state.entryIndex % 2 === 0 ? 'A' : 'B'
     Body = <WordEntryScreen key={state.entryIndex} state={state} defaultTeam={defaultTeam} dispatch={dispatch} />
@@ -719,63 +740,11 @@ function WordEntryScreen({
   defaultTeam: TeamId
   dispatch: (a: Parameters<typeof gameReducer>[1]) => void
 }) {
-  const [playerName, setPlayerName] = useState('')
-  const [teamId, setTeamId] = useState<TeamId>(defaultTeam)
-  const [w1, setW1] = useState('')
-  const [w2, setW2] = useState('')
-  const [w3, setW3] = useState('')
-  const [triedSubmit, setTriedSubmit] = useState(false)
-
   const existingNormalizedToText = useMemo(() => {
     const m = new Map<string, string>()
     for (const it of state.items) m.set(it.normalizedText, it.text)
     return m
   }, [state.items])
-
-  const entryValidation = useMemo(() => {
-    const raw = [w1, w2, w3] as const
-    const errors: Array<string | null> = [null, null, null]
-    const normalized: Array<string | null> = [null, null, null]
-
-    for (let i = 0; i < raw.length; i++) {
-      const input = raw[i]!.trim()
-      if (!input) {
-        errors[i] = triedSubmit ? 'Required.' : null
-        continue
-      }
-      const n = normalizeFishbowlText(raw[i]!)
-      if (!n.isValid) {
-        errors[i] = n.error
-        continue
-      }
-      normalized[i] = n.normalizedText
-
-      const existingText = existingNormalizedToText.get(n.normalizedText)
-      if (existingText) {
-        errors[i] = `Duplicate: already entered (“${existingText}”).`
-      }
-    }
-
-    // Detect duplicates within this player's 3 (only after basic normalization is available)
-    const firstIndexByNorm = new Map<string, number>()
-    for (let i = 0; i < normalized.length; i++) {
-      const norm = normalized[i]
-      if (!norm) continue
-      const first = firstIndexByNorm.get(norm)
-      if (typeof first === 'number') {
-        errors[i] = `Duplicate: matches Item ${first + 1}.`
-      } else {
-        firstIndexByNorm.set(norm, i)
-      }
-    }
-
-    const canSubmit =
-      playerName.trim().length > 0 &&
-      errors.every((e) => e === null) &&
-      raw.every((v) => v.trim().length > 0)
-
-    return { errors: errors as [string | null, string | null, string | null], canSubmit }
-  }, [existingNormalizedToText, playerName, triedSubmit, w1, w2, w3])
 
   return (
     <div className="screenBody">
@@ -784,102 +753,22 @@ function WordEntryScreen({
           {state.lastError}
         </div>
       ) : null}
-      <div className="card">
-        <div className="h1">
-          Word entry ({state.entryIndex + 1}/{state.playerCount})
-        </div>
-        <div className="hint" style={{ marginTop: 8 }}>
-          Enter exactly 3 items. Duplicates are blocked across the whole fishbowl.
-        </div>
-
-        <div className="grid2" style={{ marginTop: 12 }}>
-          <label className="field">
-            <div className="label">Player name</div>
-            <input value={playerName} onChange={(e) => setPlayerName(e.target.value)} placeholder="Name" />
-            <div className="fieldNote" style={{ marginTop: 10 }}>
-              <div className="label" style={{ marginBottom: 8 }}>
-                Quick pick
-              </div>
-              <div className="chips">
-                {QUICK_PLAYER_NAMES.map((n) => (
-                  <button key={n} type="button" className="chip" onClick={() => setPlayerName(n)}>
-                    {n}
-                  </button>
-                ))}
-                <button type="button" className="chip subtle" onClick={() => setPlayerName('')}>
-                  Clear
-                </button>
-              </div>
-            </div>
-          </label>
-          <div className="field">
-            <div className="label">Team</div>
-            <div className="segmented">
-              <button className={`seg ${teamId === 'A' ? 'active' : ''}`} onClick={() => setTeamId('A')} type="button">
-                {state.teams.A.name}
-              </button>
-              <button className={`seg ${teamId === 'B' ? 'active' : ''}`} onClick={() => setTeamId('B')} type="button">
-                {state.teams.B.name}
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div className="section" style={{ marginTop: 14 }}>
-          <div className="h2">Your 3 items</div>
-          <div className="grid1" style={{ marginTop: 10 }}>
-            <label className="field">
-              <div className="label">Item 1</div>
-              <input
-                className={entryValidation.errors[0] ? 'inputError' : ''}
-                value={w1}
-                onChange={(e) => setW1(e.target.value)}
-                placeholder="e.g., Spider-Man"
-              />
-              {entryValidation.errors[0] ? <div className="fieldNote error">{entryValidation.errors[0]}</div> : null}
-            </label>
-            <label className="field">
-              <div className="label">Item 2</div>
-              <input
-                className={entryValidation.errors[1] ? 'inputError' : ''}
-                value={w2}
-                onChange={(e) => setW2(e.target.value)}
-                placeholder="e.g., New York City"
-              />
-              {entryValidation.errors[1] ? <div className="fieldNote error">{entryValidation.errors[1]}</div> : null}
-            </label>
-            <label className="field">
-              <div className="label">Item 3</div>
-              <input
-                className={entryValidation.errors[2] ? 'inputError' : ''}
-                value={w3}
-                onChange={(e) => setW3(e.target.value)}
-                placeholder="e.g., Coffee"
-              />
-              {entryValidation.errors[2] ? <div className="fieldNote error">{entryValidation.errors[2]}</div> : null}
-            </label>
-          </div>
-        </div>
-
-        <div className="row" style={{ marginTop: 16 }}>
-          <button
-            className="btn primary"
-            disabled={!entryValidation.canSubmit}
-            onClick={() => {
-              setTriedSubmit(true)
-              if (!entryValidation.canSubmit) return
-              dispatch({
-                type: 'ENTRY_SUBMIT_PLAYER',
-                playerName,
-                teamId,
-                items: [w1, w2, w3],
-              })
-            }}
-          >
-            Done
-          </button>
-        </div>
-      </div>
+      <WordEntryForm
+        title={`Word entry (${state.entryIndex + 1}/${state.playerCount})`}
+        hint="Enter exactly 3 items. Duplicates are blocked across the whole fishbowl."
+        teamAName={state.teams.A.name}
+        teamBName={state.teams.B.name}
+        defaultTeam={defaultTeam}
+        existingNormalizedToText={existingNormalizedToText}
+        onSubmit={(data) =>
+          dispatch({
+            type: 'ENTRY_SUBMIT_PLAYER',
+            playerName: data.playerName,
+            teamId: data.teamId,
+            items: data.items,
+          })
+        }
+      />
     </div>
   )
 }

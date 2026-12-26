@@ -511,3 +511,71 @@
   font-weight: 900;
   letter-spacing: -0.02em;
 }
+
+.appShell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.entryLobbyQr {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.qrBox {
+  background: #fff;
+  border-radius: 14px;
+  padding: 10px;
+  max-width: 220px;
+}
+
+.qrBox svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.entrySlotList {
+  display: grid;
+  gap: 10px;
+}
+
+.entrySlotCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.entrySlotCard.done {
+  border-color: rgba(52, 211, 153, 0.45);
+}
+
+.entrySlotCard.pickable {
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+  font: inherit;
+  color: inherit;
+}
+
+.entrySlotCard.pickable:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.entrySlotTitle {
+  font-weight: 800;
+}
+
+.badge.ok {
+  font-size: 12px;
+  font-weight: 800;
+  color: #34d399;
+}

@@ -4,6 +4,7 @@ export type RoundNumber = 1 | 2 | 3
 export type Screen =
   | 'resume'
   | 'hostSetup'
+  | 'entryLobby'
   | 'wordEntry'
   | 'entryHandoff'
   | 'ready'
@@ -106,6 +107,8 @@ export interface GameState {
   timerSettings: TimerSettings
 
   // Word entry
+  entryMode: 'pass' | 'remote'
+  remoteRoomCode: string | null
   entryIndex: number // 0..playerCount-1
   startingTeamRound1: TeamId | null
 

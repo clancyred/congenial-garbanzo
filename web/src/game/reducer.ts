@@ -17,6 +17,17 @@ export type Action =
   | { type: 'HOST_SET_PLAYER_COUNT'; playerCount: number }
   | { type: 'HOST_SET_TIMER'; round: RoundNumber; seconds: number }
   | { type: 'HOST_START_WORD_ENTRY' }
+  | { type: 'HOST_BEGIN_ENTRY_LOBBY'; roomCode: string }
+  | {
+      type: 'ENTRY_FINISH_REMOTE'
+      entries: Array<{
+        playerName: string
+        teamId: TeamId
+        entryIndex: number
+        items: [string, string, string]
+      }>
+      startingTeamRound1: TeamId
+    }
   | {
       type: 'ENTRY_SUBMIT_PLAYER'
       playerName: string
@@ -54,6 +65,8 @@ export function createNewGameState(): GameState {
     },
     playerCount: 8,
     timerSettings: { round1Seconds: 30, round2Seconds: 45, round3Seconds: 45 },
+    entryMode: 'pass',
+    remoteRoomCode: null,
     entryIndex: 0,
     startingTeamRound1: null,
     players: [],
@@ -256,11 +269,76 @@ export function gameReducer(state: GameState, action: Action): GameState {
       if (action.round === 3) timerSettings.round3Seconds = seconds
       return { ...state, timerSettings }
     }
+    case 'HOST_BEGIN_ENTRY_LOBBY': {
+      if (!canEditSetup(state)) return state
+      return {
+        ...state,
+        screen: 'entryLobby',
+        entryMode: 'remote',
+        remoteRoomCode: action.roomCode,
+        entryIndex: 0,
+        startingTeamRound1: null,
+        players: [],
+        items: [],
+        pools: null,
+        scoresByRound: emptyScores(),
+        currentRound: null,
+        currentTeamTurn: 'A',
+        roundStartTeam: {},
+        roundFinisherTeam: {},
+        carryoverForNextRound: null,
+        pendingCarryoverSecondsThisRound: null,
+        turnEndEpochMs: null,
+        turnDurationSeconds: null,
+        timerSecondsRemaining: null,
+        undoStack: [],
+        events: [],
+        lastError: null,
+      }
+    }
+    case 'ENTRY_FINISH_REMOTE': {
+      if (state.screen !== 'entryLobby') return state
+      const sorted = [...action.entries].sort((a, b) => a.entryIndex - b.entryIndex)
+      const players = sorted.map((e) => ({
+        id: createId('player'),
+        name: e.playerName,
+        teamId: e.teamId,
+        entryIndex: e.entryIndex,
+      }))
+      const playerIdByIndex = new Map(sorted.map((e, i) => [e.entryIndex, players[i]!.id]))
+      const items: FishbowlItem[] = []
+      for (const e of sorted) {
+        const ownerId = playerIdByIndex.get(e.entryIndex)!
+        for (const text of e.items) {
+          const n = normalizeFishbowlText(text)
+          items.push({
+            id: createId('word'),
+            text: n.displayText,
+            normalizedText: n.normalizedText,
+            ownerPlayerId: ownerId,
+          })
+        }
+      }
+      if (items.length !== state.playerCount * 3) {
+        return { ...state, lastError: 'Incorrect number of items from room.' }
+      }
+      return {
+        ...state,
+        players,
+        items,
+        startingTeamRound1: action.startingTeamRound1,
+        entryIndex: state.playerCount,
+        screen: 'ready',
+        lastError: null,
+      }
+    }
     case 'HOST_START_WORD_ENTRY': {
       if (!canEditSetup(state)) return state
       return {
         ...state,
         screen: 'wordEntry',
+        entryMode: 'pass',
+        remoteRoomCode: null,
         entryIndex: 0,
         startingTeamRound1: null,
         players: [],
