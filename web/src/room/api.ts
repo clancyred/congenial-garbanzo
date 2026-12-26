@@ -25,6 +25,7 @@ export type FishbowlRoom = {
   allSubmitted: boolean
   firstSubmitTeam: 'A' | 'B' | null
   slots: RoomSlot[]
+  recoveryNote?: string
   mySlotId?: string
   mySubmitted?: boolean
   unchanged?: boolean
@@ -80,6 +81,7 @@ export function createRoom(payload: {
   playerCount: number
   teamAName: string
   teamBName: string
+  code?: string
 }): Promise<FishbowlRoom> {
   return apiFetch('/rooms', {
     method: 'POST',

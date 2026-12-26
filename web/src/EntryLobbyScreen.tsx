@@ -5,6 +5,7 @@ import type { GameState, TeamId } from './game/types'
 import { WordEntryForm } from './components/WordEntryForm'
 import {
   claimSlot,
+  createRoom,
   getClientId,
   pollRoom,
   submitWords,
@@ -40,7 +41,26 @@ export function EntryLobbyScreen({
       setRoomError(null)
       return data
     } catch (e) {
-      setRoomError(e instanceof Error ? e.message : 'Could not reach game server')
+      const msg = e instanceof Error ? e.message : 'Could not reach game server'
+      if (/not found/i.test(msg)) {
+        try {
+          const data = await createRoom({
+            playerCount: state.playerCount,
+            teamAName: state.teams.A.name,
+            teamBName: state.teams.B.name,
+            code,
+          })
+          setRoom(data)
+          setRoomError(null)
+          return data
+        } catch (recreateErr) {
+          setRoomError(
+            recreateErr instanceof Error ? recreateErr.message : 'Could not restore room on server',
+          )
+          return null
+        }
+      }
+      setRoomError(msg)
       return null
     } finally {
       pollBusyRef.current = false
@@ -144,6 +164,11 @@ export function EntryLobbyScreen({
       {roomError ? (
         <div className="error" role="alert">
           {roomError}
+        </div>
+      ) : null}
+      {room?.recoveryNote ? (
+        <div className="cardSub" style={{ marginBottom: 12 }}>
+          {room.recoveryNote}
         </div>
       ) : null}
 
